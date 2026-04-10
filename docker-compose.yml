@@ -1,0 +1,219 @@
+
+# ============================================================
+#  AURA Platform — Docker Compose (local dev + CI)
+#  60M Indian MSME Fintech & Supply Chain Platform
+# ============================================================
+
+x-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-healthcheck-defaults: &healthcheck-defaults
+  interval: 15s
+  timeout: 5s
+  retries: 5
+  start_period: 30s
+
+networks:
+  aura-internal:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
+  aura-public:
+    driver: bridge
+
+volumes:
+  postgres-data:
+    driver: local
+  redis-data:
+    driver: local
+  mongo-data:
+    driver: local
+
+services:
+  # ── Infrastructure ────────────────────────────────────────
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: aura-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-aura}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aura_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-aura_transactions}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./scripts/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "5432:5432"
+    networks:
+      - aura-internal
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aura -d aura_transactions"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
+  redis:
+    image: redis:7.2-alpine
+    container_name: aura-redis
+    restart: unless-stopped
+    command: >
+      redis-server
+      --requirepass ${REDIS_PASSWORD:-redis_secret}
+      --maxmemory 512mb
+      --maxmemory-policy allkeys-lru
+      --save 60 1
+      --loglevel warning
+    volumes:
+      - redis-data:/data
+    ports:
+      - "6379:6379"
+    networks:
+      - aura-internal
+    logging: *default-logging
+    healthcheck:
+      <<: *healthcheck-defaults
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-redis_secret}", "ping"]
+
+  mongodb:
+    image: mongo:7.0
+    container_name: aura-mongo
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:-aura}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-mongo_secret}
+      MONGO_INITDB_DATABASE: aura_platform
+    volumes:
+      - mongo-data:/data/db
+      - ./scripts/mongo/init.js:/docker-entrypoint-initdb.d/init.js:ro
+    ports:
+      - "27017:27017"
+    networks:
+      - aura-internal
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet -u $MONGO_INITDB_ROOT_USERNAME -p $MONGO_INITDB_ROOT_PASSWORD --eval \"db.adminCommand('ping')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
+  # ── Credit Scoring Service (Python / FastAPI) ─────────────
+
+  credit-scoring-service:
+    build:
+      context: ./credit-scoring-service
+      dockerfile: Dockerfile
+    container_name: aura-credit-scoring-service
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      PORT: 8000
+      POSTGRES_DSN: postgres://${POSTGRES_USER:-aura}:${POSTGRES_PASSWORD:-aura_secret}@postgres:5432/${POSTGRES_DB:-aura_transactions}?sslmode=disable
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis_secret}@redis:6379
+      VALID_API_KEYS: ${VALID_API_KEYS:-aura-dev-key-001}
+      ENABLE_METRICS: "false"
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - aura-internal
+    logging: *default-logging
+    healthcheck:
+      # Use GET (not HEAD) — FastAPI @app.get returns 405 on HEAD
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8000/health > /dev/null 2>&1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ── AI Assistant Service (Python / FastAPI / LangChain) ───
+
+  ai-assistant-service:
+    build:
+      context: ./ai-assistant-service
+      dockerfile: Dockerfile
+    container_name: aura-ai-assistant-service
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      PORT: 9000
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis_secret}@redis:6379
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      PINECONE_API_KEY: ${PINECONE_API_KEY:-}
+      VALID_API_KEYS: ${VALID_API_KEYS:-aura-ai-dev-001}
+      LANGCHAIN_TRACING_V2: "false"
+      CREDIT_SERVICE_URL: http://credit-scoring-service:8000
+      GST_SERVICE_URL: http://gst-reconciliation-service:3004
+    ports:
+      - "9000:9000"
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - aura-internal
+    logging: *default-logging
+    healthcheck:
+      # Use GET (not HEAD) — FastAPI @app.get returns 405 on HEAD
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9000/health > /dev/null 2>&1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ── GST Reconciliation Service ─────────────────────────────
+
+  gst-reconciliation-service:
+    build:
+      context: ./gst-reconciliation-service
+      dockerfile: Dockerfile
+    container_name: aura-gst-reconciliation-service
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      PORT: 3004
+      MONGO_URI: mongodb://${MONGO_USER:-aura}:${MONGO_PASSWORD:-mongo_secret}@mongodb:27017/aura_gst?authSource=admin
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis_secret}@redis:6379
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - aura-internal
+    logging: *default-logging
+    healthcheck:
+      <<: *healthcheck-defaults
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3004/health > /dev/null 2>&1"]
+
+  # ── Nginx Reverse Proxy (HTTP only — no SSL certs) ─────────
+
+  nginx:
+    image: nginx:1.25-alpine
+    container_name: aura-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - credit-scoring-service
+      - ai-assistant-service
+    networks:
+      - aura-public
+      - aura-internal
+    logging: *default-logging
+    healthcheck:
+      <<: *healthcheck-defaults
+      test: ["CMD", "nginx", "-t"]

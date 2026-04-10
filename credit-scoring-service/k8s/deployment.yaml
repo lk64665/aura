@@ -1,0 +1,503 @@
+# ============================================================
+#  Aura — Credit Scoring & Price Oracle Service
+#  Kubernetes Deployment Manifests (Production-Ready)
+#
+#  Includes:
+#    Namespace, ServiceAccount, RBAC
+#    ConfigMap, Secret (template)
+#    PersistentVolumeClaim (model artifacts)
+#    Deployment (with init container for model preload)
+#    Service, HPA, PodDisruptionBudget
+#    Ingress (with TLS + rate-limit annotations)
+#    NetworkPolicy (zero-trust)
+# ============================================================
+
+---
+# ── Namespace ─────────────────────────────────────────────────
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: aura-ml
+  labels:
+    name: aura-ml
+    part-of: aura-platform
+    istio-injection: enabled    # enable if using Istio service mesh
+
+---
+# ── ServiceAccount ────────────────────────────────────────────
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: aura-credit-scoring-sa
+  namespace: aura-ml
+  labels:
+    app: aura-credit-scoring
+  annotations:
+    # EKS IRSA — grant S3 access to load model artifacts from S3
+    # eks.amazonaws.com/role-arn: arn:aws:iam::123456789:role/AuraCreditScoringRole
+
+---
+# ── RBAC ──────────────────────────────────────────────────────
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: aura-credit-scoring-role
+  namespace: aura-ml
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps", "secrets"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: aura-credit-scoring-rb
+  namespace: aura-ml
+subjects:
+  - kind: ServiceAccount
+    name: aura-credit-scoring-sa
+    namespace: aura-ml
+roleRef:
+  kind: Role
+  name: aura-credit-scoring-role
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ── ConfigMap ─────────────────────────────────────────────────
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: aura-credit-scoring-config
+  namespace: aura-ml
+  labels:
+    app: aura-credit-scoring
+data:
+  ENVIRONMENT:                "production"
+  PORT:                       "8000"
+  WORKERS:                    "4"
+  MODEL_DIR:                  "/app/models/artifacts"
+  CREDIT_MODEL_PATH:          "/app/models/artifacts/credit_rf_model.joblib"
+  CREDIT_SCALER_PATH:         "/app/models/artifacts/credit_scaler.joblib"
+  CREDIT_FEATURE_NAMES_PATH:  "/app/models/artifacts/feature_names.json"
+  PROPHET_MODELS_DIR:         "/app/models/artifacts/prophet"
+  PRICE_DATA_DIR:             "/app/data/price_history"
+  SUPPORTED_COMMODITIES:      "wheat,rice,electronics,steel,cotton,pulses"
+  FORECAST_HORIZON_DAYS:      "7"
+  PROPHET_SEASONALITY_MODE:   "multiplicative"
+  ENABLE_METRICS:             "true"
+  METRICS_PATH:               "/metrics"
+  ALLOWED_ORIGINS:            "https://app.aura.in,https://api.aura.in"
+  ALGORITHM:                  "HS256"
+  ACCESS_TOKEN_EXPIRE_MINUTES:"60"
+  LOG_LEVEL:                  "INFO"
+
+---
+# ── Secret (template — use Vault/Sealed Secrets in production) ─
+apiVersion: v1
+kind: Secret
+metadata:
+  name: aura-credit-scoring-secrets
+  namespace: aura-ml
+  labels:
+    app: aura-credit-scoring
+  annotations:
+    # Use External Secrets Operator or Sealed Secrets in production!
+    # kubectl create secret generic aura-credit-scoring-secrets \
+    #   --from-literal=SECRET_KEY=$(openssl rand -hex 32) \
+    #   --from-literal=VALID_API_KEYS=key1,key2 \
+    #   -n aura-ml
+type: Opaque
+stringData:
+  SECRET_KEY:     "REPLACE_WITH_32_CHAR_RANDOM_STRING"
+  VALID_API_KEYS: "REPLACE_WITH_ACTUAL_API_KEYS"
+
+---
+# ── PersistentVolumeClaim (model artifact storage) ────────────
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: aura-model-artifacts-pvc
+  namespace: aura-ml
+  labels:
+    app: aura-credit-scoring
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: gp3          # AWS EKS gp3; use standard for GKE/AKS
+  resources:
+    requests:
+      storage: 5Gi               # ~2GB for RF + 6 Prophet models + data
+
+---
+# ── Deployment ────────────────────────────────────────────────
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aura-credit-scoring
+  namespace: aura-ml
+  labels:
+    app: aura-credit-scoring
+    tier: ml-inference
+    part-of: aura-platform
+    version: "1.0.0"
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: aura-credit-scoring
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0           # zero-downtime deploys
+  template:
+    metadata:
+      labels:
+        app: aura-credit-scoring
+        tier: ml-inference
+        version: "1.0.0"
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port:   "8000"
+        prometheus.io/path:   "/metrics"
+        # Force rolling update on config change
+        checksum/config: "{{ .Values.configChecksum }}"
+    spec:
+      serviceAccountName: aura-credit-scoring-sa
+      terminationGracePeriodSeconds: 60
+
+      # ── Security context (pod-level) ─────────────────────────
+      securityContext:
+        runAsNonRoot: true
+        runAsUser:    1001
+        runAsGroup:   1001
+        fsGroup:      1001
+        seccompProfile:
+          type: RuntimeDefault
+
+      # ── Init container: pre-train models if artifacts missing ──
+      initContainers:
+        - name: model-initializer
+          image: ghcr.io/aura-platform/aura-credit-scoring:latest
+          command:
+            - python
+            - -c
+            - |
+              import os, pathlib
+              model_path = "/app/models/artifacts/credit_rf_model.joblib"
+              if not pathlib.Path(model_path).exists():
+                  print("Training credit model (first boot)...")
+                  from app.models.credit_model import train_credit_model
+                  train_credit_model(save_artifacts=True)
+                  print("Model training complete.")
+              else:
+                  print("Model artifacts found — skipping training.")
+          envFrom:
+            - configMapRef:
+                name: aura-credit-scoring-config
+            - secretRef:
+                name: aura-credit-scoring-secrets
+          volumeMounts:
+            - name: model-artifacts
+              mountPath: /app/models/artifacts
+          resources:
+            requests:
+              cpu: "1000m"
+              memory: "2Gi"
+            limits:
+              cpu: "2000m"
+              memory: "4Gi"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false   # needs to write model files
+            capabilities:
+              drop: ["ALL"]
+
+      # ── Main containers ───────────────────────────────────────
+      containers:
+        - name: credit-scoring-service
+          image: ghcr.io/aura-platform/aura-credit-scoring:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+
+          # ── Environment ───────────────────────────────────────
+          envFrom:
+            - configMapRef:
+                name: aura-credit-scoring-config
+            - secretRef:
+                name: aura-credit-scoring-secrets
+
+          # ── Volume mounts ──────────────────────────────────────
+          volumeMounts:
+            - name: model-artifacts
+              mountPath: /app/models/artifacts
+            - name: tmp
+              mountPath: /tmp
+
+          # ── Resources (tune per your node class) ──────────────
+          # RF inference: ~200MB RAM, light CPU
+          # Prophet train: can spike to 2GB RAM — done in init container
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "1500m"
+              memory: "2Gi"
+
+          # ── Probes ────────────────────────────────────────────
+          # Startup probe: allow up to 3 min for model loading
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            failureThreshold: 18       # 18 × 10s = 3 minutes
+            successThreshold: 1
+
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+            successThreshold: 1
+
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            failureThreshold: 3
+            timeoutSeconds: 5
+
+          # ── Security context (container-level) ────────────────
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+            runAsNonRoot: true
+            runAsUser: 1001
+
+      # ── Volumes ────────────────────────────────────────────────
+      volumes:
+        - name: model-artifacts
+          persistentVolumeClaim:
+            claimName: aura-model-artifacts-pvc
+        - name: tmp
+          emptyDir:
+            sizeLimit: 500Mi
+
+      # ── Scheduling ────────────────────────────────────────────
+      # Spread across availability zones
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app: aura-credit-scoring
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app: aura-credit-scoring
+
+      # Prefer nodes with ML workload label
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 80
+              preference:
+                matchExpressions:
+                  - key: workload-type
+                    operator: In
+                    values: ["ml-inference"]
+
+---
+# ── Service ────────────────────────────────────────────────────
+apiVersion: v1
+kind: Service
+metadata:
+  name: aura-credit-scoring
+  namespace: aura-ml
+  labels:
+    app: aura-credit-scoring
+  annotations:
+    prometheus.io/scrape: "true"
+spec:
+  type: ClusterIP
+  selector:
+    app: aura-credit-scoring
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+      protocol: TCP
+
+---
+# ── Horizontal Pod Autoscaler ─────────────────────────────────
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: aura-credit-scoring-hpa
+  namespace: aura-ml
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: aura-credit-scoring
+  minReplicas: 3
+  maxReplicas: 20
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 65
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 75
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 30
+      policies:
+        - type: Pods
+          value: 3
+          periodSeconds: 60
+    scaleDown:
+      stabilizationWindowSeconds: 300    # 5-min cooldown — ML models are expensive to load
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 120
+
+---
+# ── PodDisruptionBudget ────────────────────────────────────────
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: aura-credit-scoring-pdb
+  namespace: aura-ml
+spec:
+  minAvailable: 2               # always keep 2 pods for HA
+  selector:
+    matchLabels:
+      app: aura-credit-scoring
+
+---
+# ── Ingress (NGINX Ingress Controller) ────────────────────────
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: aura-credit-scoring-ingress
+  namespace: aura-ml
+  labels:
+    app: aura-credit-scoring
+  annotations:
+    kubernetes.io/ingress.class: nginx
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    # Rate limiting (NGINX Ingress)
+    nginx.ingress.kubernetes.io/limit-rps: "100"
+    nginx.ingress.kubernetes.io/limit-connections: "20"
+    # Timeouts (Prophet inference can take a few seconds)
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "60"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "60"
+    # Max upload size (for CSV uploads)
+    nginx.ingress.kubernetes.io/proxy-body-size: "55m"
+    # Security headers
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      add_header X-Frame-Options "DENY" always;
+      add_header X-Content-Type-Options "nosniff" always;
+      add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+spec:
+  tls:
+    - hosts:
+        - ml.aura.in
+      secretName: aura-ml-tls-secret
+  rules:
+    - host: ml.aura.in
+      http:
+        paths:
+          - path: /api/v1/credit
+            pathType: Prefix
+            backend:
+              service:
+                name: aura-credit-scoring
+                port:
+                  number: 8000
+          - path: /api/v1/prices
+            pathType: Prefix
+            backend:
+              service:
+                name: aura-credit-scoring
+                port:
+                  number: 8000
+          - path: /health
+            pathType: Exact
+            backend:
+              service:
+                name: aura-credit-scoring
+                port:
+                  number: 8000
+
+---
+# ── NetworkPolicy (zero-trust) ─────────────────────────────────
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: aura-credit-scoring-netpol
+  namespace: aura-ml
+spec:
+  podSelector:
+    matchLabels:
+      app: aura-credit-scoring
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # Allow only from ingress controller + prometheus
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              name: ingress-nginx
+        - namespaceSelector:
+            matchLabels:
+              name: monitoring
+      ports:
+        - protocol: TCP
+          port: 8000
+    # Allow from same namespace (internal microservice calls)
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              name: aura-platform
+  egress:
+    # Allow DNS
+    - ports:
+        - protocol: UDP
+          port: 53
+    # Allow HTTPS (external model registry, Prophet regressors)
+    - ports:
+        - protocol: TCP
+          port: 443
+    # Allow MongoDB (aura-platform namespace)
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              name: aura-platform
+      ports:
+        - protocol: TCP
+          port: 27017

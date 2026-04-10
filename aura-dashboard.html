@@ -1,0 +1,1025 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Aura — MSME Financial Intelligence Platform</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.development.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.development.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet"/>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --aura-ink: #0a0c10;
+    --aura-surface: #0f1219;
+    --aura-card: #161c27;
+    --aura-border: #1e2736;
+    --aura-gold: #f0a500;
+    --aura-gold-dim: rgba(240,165,0,0.12);
+    --aura-teal: #00d4aa;
+    --aura-teal-dim: rgba(0,212,170,0.10);
+    --aura-rose: #ff5f7e;
+    --aura-text: #e8ecf4;
+    --aura-muted: #6b7a96;
+    --aura-success: #22c976;
+    --aura-warn: #f5a623;
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+  html { scroll-behavior: smooth; }
+  body {
+    font-family: 'DM Sans', sans-serif;
+    background: var(--aura-ink);
+    color: var(--aura-text);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+  #root { min-height: 100vh; }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: var(--aura-ink); }
+  ::-webkit-scrollbar-thumb { background: var(--aura-border); border-radius: 4px; }
+
+  /* Utility animations */
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(20px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes pulse-ring {
+    0%   { transform: scale(1); opacity: 0.6; }
+    100% { transform: scale(1.5); opacity: 0; }
+  }
+  @keyframes spin-slow {
+    from { transform: rotate(0deg); }
+    to   { transform: rotate(360deg); }
+  }
+  @keyframes ticker {
+    from { transform: translateX(0); }
+    to   { transform: translateX(-50%); }
+  }
+  @keyframes shimmer {
+    0%   { background-position: -200% 0; }
+    100% { background-position: 200% 0; }
+  }
+  @keyframes gauge-fill {
+    from { stroke-dashoffset: 565; }
+  }
+  .fade-up { animation: fadeUp 0.5s ease both; }
+  .fade-up-1 { animation: fadeUp 0.5s 0.1s ease both; }
+  .fade-up-2 { animation: fadeUp 0.5s 0.2s ease both; }
+  .fade-up-3 { animation: fadeUp 0.5s 0.3s ease both; }
+  .fade-up-4 { animation: fadeUp 0.5s 0.4s ease both; }
+  .fade-up-5 { animation: fadeUp 0.5s 0.5s ease both; }
+
+  /* Card base */
+  .card {
+    background: var(--aura-card);
+    border: 1px solid var(--aura-border);
+    border-radius: var(--radius);
+    padding: 24px;
+    position: relative;
+    overflow: hidden;
+  }
+  .card::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(135deg, rgba(255,255,255,0.02) 0%, transparent 60%);
+    pointer-events: none;
+  }
+  .card-glow-gold::after {
+    content: '';
+    position: absolute;
+    top: -60px; right: -60px;
+    width: 180px; height: 180px;
+    background: radial-gradient(circle, rgba(240,165,0,0.08) 0%, transparent 70%);
+    pointer-events: none;
+  }
+  .card-glow-teal::after {
+    content: '';
+    position: absolute;
+    top: -60px; right: -60px;
+    width: 180px; height: 180px;
+    background: radial-gradient(circle, rgba(0,212,170,0.08) 0%, transparent 70%);
+    pointer-events: none;
+  }
+
+  /* Gauge */
+  .gauge-svg { filter: drop-shadow(0 0 12px rgba(0,212,170,0.25)); }
+
+  /* Badge */
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 100px;
+    font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
+  }
+  .badge-gold { background: var(--aura-gold-dim); color: var(--aura-gold); border: 1px solid rgba(240,165,0,0.2); }
+  .badge-teal { background: var(--aura-teal-dim); color: var(--aura-teal); border: 1px solid rgba(0,212,170,0.2); }
+  .badge-rose { background: rgba(255,95,126,0.12); color: var(--aura-rose); border: 1px solid rgba(255,95,126,0.2); }
+  .badge-green { background: rgba(34,201,118,0.1); color: var(--aura-success); border: 1px solid rgba(34,201,118,0.2); }
+
+  /* Ticker */
+  .ticker-wrap { overflow: hidden; white-space: nowrap; background: var(--aura-surface); border-bottom: 1px solid var(--aura-border); }
+  .ticker-inner { display: inline-flex; animation: ticker 28s linear infinite; }
+  .ticker-inner:hover { animation-play-state: paused; }
+  .ticker-item { padding: 10px 32px; font-size: 12.5px; font-weight: 500; display: inline-flex; align-items: center; gap: 8px; }
+
+  /* Language toggle */
+  .lang-btn { padding: 6px 14px; border-radius: 8px; border: 1px solid var(--aura-border); background: transparent; color: var(--aura-muted); font-size: 13px; cursor: pointer; transition: all 0.2s; }
+  .lang-btn.active, .lang-btn:hover { background: var(--aura-gold-dim); border-color: rgba(240,165,0,0.3); color: var(--aura-gold); }
+
+  /* Metric value */
+  .metric-val { font-family: 'Syne', sans-serif; font-weight: 700; }
+
+  /* OTP modal overlay */
+  .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.75); backdrop-filter: blur(8px); z-index: 999; display: flex; align-items: center; justify-content: center; }
+  .modal-box { background: var(--aura-card); border: 1px solid var(--aura-border); border-radius: 20px; padding: 36px; width: 360px; max-width: 90vw; animation: fadeUp 0.3s ease; }
+  .otp-input-row { display: flex; gap: 10px; justify-content: center; margin: 24px 0; }
+  .otp-box { width: 48px; height: 56px; border-radius: 12px; border: 2px solid var(--aura-border); background: var(--aura-surface); color: var(--aura-text); font-size: 22px; font-weight: 700; text-align: center; outline: none; font-family: 'Syne', sans-serif; transition: border-color 0.2s; }
+  .otp-box:focus { border-color: var(--aura-teal); }
+
+  /* Progress bar */
+  .progress-bar { height: 6px; border-radius: 3px; background: var(--aura-border); overflow: hidden; }
+  .progress-fill { height: 100%; border-radius: 3px; transition: width 1s ease; }
+
+  /* Nav */
+  .nav-item { padding: 10px 16px; border-radius: var(--radius-sm); font-size: 14px; font-weight: 500; cursor: pointer; transition: all 0.2s; color: var(--aura-muted); display: flex; align-items: center; gap: 10px; }
+  .nav-item:hover, .nav-item.active { background: var(--aura-gold-dim); color: var(--aura-gold); }
+  .nav-item svg { width: 18px; height: 18px; }
+
+  /* Risk band pill */
+  .risk-pill { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 50%; font-family: 'Syne', sans-serif; font-weight: 800; font-size: 14px; }
+
+  /* Skeleton shimmer */
+  .skeleton { background: linear-gradient(90deg, var(--aura-card) 25%, var(--aura-border) 50%, var(--aura-card) 75%); background-size: 200% 100%; animation: shimmer 1.5s infinite; border-radius: 8px; }
+
+  /* Chart container */
+  .chart-wrap { position: relative; height: 220px; }
+
+  /* Notification dot */
+  .notif-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--aura-rose); position: absolute; top: 2px; right: 2px; }
+  .notif-dot::after { content: ''; position: absolute; inset: -3px; border-radius: 50%; background: var(--aura-rose); animation: pulse-ring 1.5s ease-out infinite; }
+
+  /* Accessibility focus ring */
+  *:focus-visible { outline: 2px solid var(--aura-teal); outline-offset: 3px; border-radius: 4px; }
+
+  /* Responsive grid */
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
+  @media (max-width: 1100px) { .grid-3 { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 700px)  { .grid-3, .grid-2 { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useEffect, useRef, useCallback, createContext, useContext } = React;
+
+// ═══════════════════════════════════════════════════════════════
+//  I18N — Multilingual support (English, Hindi, Tamil, Telugu)
+// ═══════════════════════════════════════════════════════════════
+const TRANSLATIONS = {
+  en: {
+    dashboard: "Dashboard", financialHealth: "Financial Health",
+    creditScore: "Credit Score", workingCapital: "Working Capital Limit",
+    riskBand: "Risk Band", priceOracle: "Price Oracle",
+    commodity: "Commodity", forecast: "7-Day Price Forecast",
+    gstStatus: "GST Compliance", pendingBills: "Pending Bills",
+    payBill: "Pay Bill", recentTxn: "Recent Transactions",
+    aiAssistant: "Ask Aura AI", askPlaceholder: "Ask about GST, payments, credit...",
+    greeting: "Good morning", vendor: "MSME Vendor",
+    eligible: "Eligible for full limit", review: "Under Review",
+    securityAlert: "Security Alert", loginAnomaly: "New login detected from",
+    enterOtp: "Enter OTP sent to your registered mobile",
+    verify: "Verify & Continue", resend: "Resend OTP",
+    cancel: "Cancel", wheatPrice: "Wheat", electronicIdx: "Electronics Index",
+    steelPrice: "Steel", cottonPrice: "Cotton", ricePrice: "Rice",
+    filedOn: "Filed on time", pendingReturn: "Return pending",
+    itcAvailable: "ITC Available", taxLiability: "Tax Liability",
+    score300: "Poor", score500: "Fair", score650: "Good", score750: "Excellent",
+    viewAll: "View All", logout: "Logout",
+    totalRevenue: "Total Revenue", totalPayments: "Total Payments",
+    pendingITC: "Pending ITC",
+  },
+  hi: {
+    dashboard: "डैशबोर्ड", financialHealth: "वित्तीय स्वास्थ्य",
+    creditScore: "क्रेडिट स्कोर", workingCapital: "कार्यशील पूंजी सीमा",
+    riskBand: "जोखिम श्रेणी", priceOracle: "मूल्य भविष्यवाणी",
+    commodity: "वस्तु", forecast: "7-दिन मूल्य पूर्वानुमान",
+    gstStatus: "GST अनुपालन", pendingBills: "लंबित बिल",
+    payBill: "बिल भुगतान करें", recentTxn: "हाल के लेनदेन",
+    aiAssistant: "अउरा AI से पूछें", askPlaceholder: "GST, भुगतान, क्रेडिट के बारे में पूछें...",
+    greeting: "सुप्रभात", vendor: "MSME विक्रेता",
+    eligible: "पूर्ण सीमा के लिए पात्र", review: "समीक्षाधीन",
+    securityAlert: "सुरक्षा अलर्ट", loginAnomaly: "नया लॉगिन पता चला",
+    enterOtp: "अपने पंजीकृत मोबाइल पर भेजा गया OTP दर्ज करें",
+    verify: "सत्यापित करें और जारी रखें", resend: "OTP पुनः भेजें",
+    cancel: "रद्द करें", wheatPrice: "गेहूं", electronicIdx: "इलेक्ट्रॉनिक्स",
+    steelPrice: "इस्पात", cottonPrice: "कपास", ricePrice: "चावल",
+    filedOn: "समय पर दाखिल", pendingReturn: "रिटर्न लंबित",
+    itcAvailable: "ITC उपलब्ध", taxLiability: "कर देनदारी",
+    score300: "खराब", score500: "ठीक", score650: "अच्छा", score750: "उत्कृष्ट",
+    viewAll: "सभी देखें", logout: "लॉग आउट",
+    totalRevenue: "कुल राजस्व", totalPayments: "कुल भुगतान",
+    pendingITC: "लंबित ITC",
+  },
+  ta: {
+    dashboard: "டாஷ்போர்டு", financialHealth: "நிதி ஆரோக்கியம்",
+    creditScore: "கடன் மதிப்பெண்", workingCapital: "செயல்பாட்டு மூலதன வரம்பு",
+    riskBand: "ஆபத்து அலகு", priceOracle: "விலை கணிப்பு",
+    commodity: "பொருள்", forecast: "7-நாள் விலை முன்னறிவிப்பு",
+    gstStatus: "GST இணக்கம்", pendingBills: "நிலுவை பில்கள்",
+    payBill: "பில் செலுத்தவும்", recentTxn: "சமீபத்திய பரிவர்த்தனைகள்",
+    aiAssistant: "அஔரா AI கேளுங்கள்", askPlaceholder: "GST, கொடுப்பனவுகள் பற்றி கேளுங்கள்...",
+    greeting: "காலை வணக்கம்", vendor: "MSME வணிகர்",
+    eligible: "முழு வரம்புக்கு தகுதியானவர்", review: "மதிப்பாய்வில்",
+    securityAlert: "பாதுகாப்பு எச்சரிக்கை", loginAnomaly: "புதிய உள்நுழைவு கண்டறியப்பட்டது",
+    enterOtp: "உங்கள் மொபைலுக்கு அனுப்பிய OTP உள்ளிடவும்",
+    verify: "சரிபார்த்து தொடரவும்", resend: "OTP மீண்டும் அனுப்பவும்",
+    cancel: "ரத்து செய்", wheatPrice: "கோதுமை", electronicIdx: "மின்னணுவியல்",
+    steelPrice: "எஃகு", cottonPrice: "பருத்தி", ricePrice: "அரிசி",
+    filedOn: "சரியான நேரத்தில் தாக்கல்", pendingReturn: "நிலுவை தாக்கல்",
+    itcAvailable: "ITC கிடைக்கும்", taxLiability: "வரி பொறுப்பு",
+    score300: "மோசம்", score500: "சரி", score650: "நல்லது", score750: "சிறப்பு",
+    viewAll: "அனைத்தும் காண்க", logout: "வெளியேறு",
+    totalRevenue: "மொத்த வருவாய்", totalPayments: "மொத்த கொடுப்பனவுகள்",
+    pendingITC: "நிலுவை ITC",
+  },
+  te: {
+    dashboard: "డ్యాష్‌బోర్డ్", financialHealth: "ఆర్థిక ఆరోగ్యం",
+    creditScore: "క్రెడిట్ స్కోర్", workingCapital: "వర్కింగ్ క్యాపిటల్ పరిమితి",
+    riskBand: "రిస్క్ బ్యాండ్", priceOracle: "ధర అంచనా",
+    commodity: "వస్తువు", forecast: "7-రోజుల ధర అంచనా",
+    gstStatus: "GST సమ్మతి", pendingBills: "పెండింగ్ బిల్లులు",
+    payBill: "బిల్లు చెల్లించు", recentTxn: "ఇటీవలి లావాదేవీలు",
+    aiAssistant: "అఔరా AI ని అడగండి", askPlaceholder: "GST, చెల్లింపులు గురించి అడగండి...",
+    greeting: "శుభోదయం", vendor: "MSME విక్రేత",
+    eligible: "పూర్తి పరిమితికి అర్హత", review: "సమీక్షలో",
+    securityAlert: "భద్రతా హెచ్చరిక", loginAnomaly: "కొత్త లాగిన్ గుర్తించబడింది",
+    enterOtp: "మీ మొబైల్‌కు పంపిన OTP నమోదు చేయండి",
+    verify: "ధృవీకరించు & కొనసాగించు", resend: "OTP మళ్ళీ పంపు",
+    cancel: "రద్దు చేయి", wheatPrice: "గోధుమ", electronicIdx: "ఎలక్ట్రానిక్స్",
+    steelPrice: "ఉక్కు", cottonPrice: "పత్తి", ricePrice: "వరి",
+    filedOn: "సమయానికి దాఖలు", pendingReturn: "పెండింగ్ రిటర్న్",
+    itcAvailable: "ITC అందుబాటులో", taxLiability: "పన్ను బాధ్యత",
+    score300: "చెడు", score500: "సాధారణం", score650: "మంచిది", score750: "అద్భుతం",
+    viewAll: "అన్నీ చూడు", logout: "లాగ్ అవుట్",
+    totalRevenue: "మొత్తం ఆదాయం", totalPayments: "మొత్తం చెల్లింపులు",
+    pendingITC: "పెండింగ్ ITC",
+  },
+};
+
+const LangContext = createContext({ lang: 'en', t: k => k, setLang: () => {} });
+const useLang = () => useContext(LangContext);
+
+// ═══════════════════════════════════════════════════════════════
+//  JWT & AUTH CONTEXT
+// ═══════════════════════════════════════════════════════════════
+const AuthContext = createContext(null);
+const useAuth = () => useContext(AuthContext);
+
+// Mock JWT utilities (in production: use jose or jsonwebtoken)
+const mockCreateToken = (payload) => {
+  const header  = btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+  const body    = btoa(JSON.stringify({ ...payload, iat: Date.now(), exp: Date.now() + 3600000 }));
+  const sig     = btoa(`aura-sig-${Date.now()}`).slice(0, 20);
+  return `${header}.${body}.${sig}`;
+};
+const mockDecodeToken = (token) => {
+  try { return JSON.parse(atob(token.split('.')[1])); } catch { return null; }
+};
+
+// Anomaly detection: check geolocation change within 10 minutes
+const ANOMALY_WINDOW_MS = 10 * 60 * 1000;
+function detectAnomalyLogin(prevSession, newSession) {
+  if (!prevSession) return false;
+  const timeDiff = newSession.timestamp - prevSession.timestamp;
+  const cityChanged = prevSession.city !== newSession.city;
+  return cityChanged && timeDiff < ANOMALY_WINDOW_MS;
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  MOCK DATA
+// ═══════════════════════════════════════════════════════════════
+const MOCK_CREDIT = {
+  score: 724, band: 'A', wc_limit: 4750000, confidence: { lower: 4200000, upper: 5300000 },
+  positive: ['GST filing consistency (92%)', 'Strong transaction growth (28% YoY)', 'High buyer diversification (47 buyers)'],
+  negative: ['DPO slightly elevated (38 days)', 'Nil return rate 4%'],
+  recommendation: 'Eligible for 100% working capital limit. Resolve DPO to unlock AAA band.',
+};
+
+const MOCK_COMMODITIES = {
+  wheat:       { prices: [2240, 2265, 2258, 2290, 2310, 2295, 2330], unit: '₹/qtl', change: +2.1, color: '#f0a500' },
+  rice:        { prices: [3180, 3195, 3210, 3190, 3225, 3240, 3260], unit: '₹/qtl', change: +2.5, color: '#00d4aa' },
+  steel:       { prices: [58200, 58750, 57900, 59100, 58600, 59400, 60100], unit: '₹/t',  change: +3.3, color: '#7c9cf7' },
+  electronics: { prices: [43500, 43200, 44100, 43800, 44500, 44900, 45200], unit: 'Index', change: +3.9, color: '#ff5f7e' },
+  cotton:      { prices: [6820, 6890, 6780, 6950, 6920, 7010, 7080], unit: '₹/qtl', change: +3.8, color: '#b87fff' },
+};
+
+const MOCK_BILLS = [
+  { id: 'B001', type: 'Electricity', payee: 'BESCOM', amount: 3450, due: '25 Jul', icon: '⚡', urgent: true },
+  { id: 'B002', type: 'Water',       payee: 'BWSSB',  amount: 890,  due: '28 Jul', icon: '💧', urgent: false },
+  { id: 'B003', type: 'Insurance',   payee: 'LIC',    amount: 12500,due: '01 Aug', icon: '🛡', urgent: false },
+];
+
+const MOCK_TXN = [
+  { id: 'T1', desc: 'Payment from Flipkart',   amt: +125000, date: 'Today, 09:14',    status: 'success' },
+  { id: 'T2', desc: 'GST payment — GSTR-3B',   amt: -43200,  date: 'Today, 08:30',    status: 'success' },
+  { id: 'T3', desc: 'Payment from Amazon',      amt: +89000,  date: 'Yesterday',       status: 'success' },
+  { id: 'T4', desc: 'Electricity Bill — BESCOM',amt: -3450,   date: '23 Jul',          status: 'pending' },
+  { id: 'T5', desc: 'Supplier — Reliance Ind.', amt: -210000, date: '22 Jul',          status: 'success' },
+];
+
+const MOCK_GST = {
+  filing_score: 0.92, gstr1_filed: 22, gstr3b_filed: 22,
+  itc_available: 185400, tax_liability: 43200, nil_rate: 0.04,
+  last_filed: 'Jul 2024', pending: null,
+};
+
+const DAYS = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+
+// ═══════════════════════════════════════════════════════════════
+//  COMPONENTS
+// ═══════════════════════════════════════════════════════════════
+
+// ── OTP Anomaly Modal ──────────────────────────────────────────
+function OTPModal({ city, onVerify, onCancel }) {
+  const { t } = useLang();
+  const [otp, setOtp] = useState(['','','','','','']);
+  const [timer, setTimer] = useState(30);
+  const [shake, setShake] = useState(false);
+  const refs = Array.from({ length: 6 }, () => useRef(null));
+
+  useEffect(() => {
+    if (timer > 0) { const id = setTimeout(() => setTimer(t => t-1), 1000); return () => clearTimeout(id); }
+  }, [timer]);
+
+  const handleOtpChange = (i, val) => {
+    if (!/^\d?$/.test(val)) return;
+    const next = [...otp]; next[i] = val;
+    setOtp(next);
+    if (val && i < 5) refs[i+1].current?.focus();
+  };
+  const handleKeyDown = (i, e) => {
+    if (e.key === 'Backspace' && !otp[i] && i > 0) refs[i-1].current?.focus();
+  };
+
+  const handleVerify = () => {
+    const code = otp.join('');
+    // Mock: any 6-digit code works in demo
+    if (code.length === 6) { onVerify(code); }
+    else { setShake(true); setTimeout(() => setShake(false), 600); }
+  };
+
+  return (
+    <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="otp-title">
+      <div className="modal-box" style={{ animation: shake ? 'fadeUp 0.1s ease 3' : undefined }}>
+        <div style={{ display:'flex', alignItems:'center', gap:12, marginBottom:20 }}>
+          <div style={{ width:44,height:44,borderRadius:12,background:'rgba(255,95,126,0.15)',display:'flex',alignItems:'center',justifyContent:'center',fontSize:22 }}>🔐</div>
+          <div>
+            <div id="otp-title" style={{ fontFamily:'Syne',fontWeight:700,fontSize:18 }}>{t('securityAlert')}</div>
+            <div style={{ fontSize:13,color:'var(--aura-muted)',marginTop:2 }}>{t('loginAnomaly')} <strong style={{ color:'var(--aura-rose)' }}>{city}</strong></div>
+          </div>
+        </div>
+        <div style={{ background:'rgba(255,95,126,0.08)',border:'1px solid rgba(255,95,126,0.2)',borderRadius:10,padding:'12px 16px',fontSize:13,color:'#ffa8b8',marginBottom:4 }}>
+          ⚠ Login attempt from a different city detected within 10 minutes. Please verify your identity.
+        </div>
+        <p style={{ fontSize:13,color:'var(--aura-muted)',margin:'16px 0 0' }}>{t('enterOtp')}</p>
+        <div className="otp-input-row" role="group" aria-label="OTP input">
+          {otp.map((v, i) => (
+            <input key={i} ref={refs[i]} className="otp-box" type="text" inputMode="numeric" maxLength={1}
+              value={v} onChange={e => handleOtpChange(i, e.target.value)} onKeyDown={e => handleKeyDown(i, e)}
+              aria-label={`OTP digit ${i+1}`} />
+          ))}
+        </div>
+        <button onClick={handleVerify} style={{ width:'100%',padding:'14px',borderRadius:12,border:'none',background:'linear-gradient(135deg,#00d4aa,#0099ff)',color:'#fff',fontFamily:'Syne',fontWeight:700,fontSize:15,cursor:'pointer',marginBottom:10 }}>
+          {t('verify')}
+        </button>
+        <div style={{ display:'flex',justifyContent:'space-between',alignItems:'center' }}>
+          <button onClick={onCancel} style={{ background:'transparent',border:'none',color:'var(--aura-muted)',fontSize:13,cursor:'pointer' }}>{t('cancel')}</button>
+          <button disabled={timer > 0} style={{ background:'transparent',border:'none',fontSize:13,cursor:timer>0?'default':'pointer',color:timer>0?'var(--aura-muted)':'var(--aura-teal)' }}>
+            {timer > 0 ? `Resend in ${timer}s` : t('resend')}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Financial Health Gauge ────────────────────────────────────
+function FinancialHealthGauge({ score, t }) {
+  const pct = (score - 300) / 600;
+  const angle = -135 + pct * 270;
+  const r = 90, cx = 110, cy = 110;
+  const circumference = 2 * Math.PI * r;
+  // Arc from -135° to 135° = 270° = 75% of circle
+  const arcLength = circumference * 0.75;
+  const fillLength = arcLength * pct;
+  const dashOffset = circumference * 0.25;
+
+  // Color: red → yellow → green based on score
+  const color = score < 500 ? '#ff5f7e' : score < 650 ? '#f5a623' : score < 750 ? '#f0a500' : '#00d4aa';
+  const label = score < 500 ? t('score300') : score < 650 ? t('score500') : score < 750 ? t('score650') : t('score750');
+  const bandColor = { AAA:'#00d4aa', AA:'#22c976', A:'#a8e063', BBB:'#f0a500', BB:'#f5a623', B:'#ff9800', CCC:'#ff5f7e', D:'#e91e63' };
+
+  return (
+    <div style={{ display:'flex', flexDirection:'column', alignItems:'center' }}>
+      <svg width={220} height={160} className="gauge-svg" aria-label={`Credit score: ${score} out of 900`} role="img">
+        <defs>
+          <linearGradient id="gaugeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%"   stopColor="#ff5f7e"/>
+            <stop offset="50%"  stopColor="#f0a500"/>
+            <stop offset="100%" stopColor="#00d4aa"/>
+          </linearGradient>
+          <filter id="glow">
+            <feGaussianBlur stdDeviation="3" result="blur"/>
+            <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+        </defs>
+        {/* Background arc */}
+        <circle cx={cx} cy={cy} r={r} fill="none" stroke="var(--aura-border)" strokeWidth={14}
+          strokeDasharray={`${arcLength} ${circumference - arcLength}`}
+          strokeDashoffset={-dashOffset} strokeLinecap="round" transform={`rotate(0 ${cx} ${cy})`}/>
+        {/* Filled arc */}
+        <circle cx={cx} cy={cy} r={r} fill="none" stroke="url(#gaugeGrad)" strokeWidth={14}
+          strokeDasharray={`${fillLength} ${circumference - fillLength}`}
+          strokeDashoffset={-dashOffset} strokeLinecap="round"
+          filter="url(#glow)"
+          style={{ animation: 'gauge-fill 1.2s ease forwards', transition: 'stroke-dasharray 1s ease' }}/>
+        {/* Needle */}
+        <g transform={`rotate(${angle} ${cx} ${cy})`}>
+          <line x1={cx} y1={cy} x2={cx} y2={cy - r + 18} stroke={color} strokeWidth={3} strokeLinecap="round"/>
+          <circle cx={cx} cy={cy} r={7} fill={color}/>
+          <circle cx={cx} cy={cy} r={3} fill="var(--aura-card)"/>
+        </g>
+        {/* Score text */}
+        <text x={cx} y={cy + 22} textAnchor="middle" fontFamily="Syne" fontWeight={800} fontSize={34} fill={color}>{score}</text>
+        <text x={cx} y={cy + 42} textAnchor="middle" fontFamily="DM Sans" fontSize={13} fill="var(--aura-muted)">{label}</text>
+        {/* Min/Max labels */}
+        <text x={22}  y={cy + 28} fontFamily="DM Sans" fontSize={11} fill="var(--aura-muted)">300</text>
+        <text x={185} y={cy + 28} fontFamily="DM Sans" fontSize={11} fill="var(--aura-muted)">900</text>
+      </svg>
+      <div style={{ display:'flex', gap:8, alignItems:'center', marginTop:4 }}>
+        <div className="risk-pill" style={{ background: `${bandColor[MOCK_CREDIT.band]}22`, color: bandColor[MOCK_CREDIT.band], border:`1.5px solid ${bandColor[MOCK_CREDIT.band]}44` }}>
+          {MOCK_CREDIT.band}
+        </div>
+        <span style={{ fontSize:13, color:'var(--aura-muted)' }}>{t('riskBand')}</span>
+      </div>
+    </div>
+  );
+}
+
+// ── Price Oracle Chart (Chart.js) ─────────────────────────────
+function PriceOracleChart({ t }) {
+  const canvasRef = useRef(null);
+  const chartRef  = useRef(null);
+  const [selected, setSelected] = useState('wheat');
+  const [hoveredDay, setHoveredDay] = useState(null);
+
+  const commodity = MOCK_COMMODITIES[selected];
+
+  useEffect(() => {
+    if (!canvasRef.current) return;
+    if (chartRef.current) chartRef.current.destroy();
+
+    const ctx = canvasRef.current.getContext('2d');
+    const gradient = ctx.createLinearGradient(0, 0, 0, 220);
+    gradient.addColorStop(0, commodity.color + '33');
+    gradient.addColorStop(1, commodity.color + '00');
+
+    chartRef.current = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: DAYS,
+        datasets: [{
+          label: selected.charAt(0).toUpperCase() + selected.slice(1),
+          data: commodity.prices,
+          borderColor: commodity.color,
+          backgroundColor: gradient,
+          borderWidth: 2.5,
+          pointBackgroundColor: commodity.color,
+          pointBorderColor: '#161c27',
+          pointBorderWidth: 2,
+          pointRadius: 5,
+          pointHoverRadius: 8,
+          tension: 0.4,
+          fill: true,
+        }]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            backgroundColor: '#161c27', borderColor: commodity.color, borderWidth: 1,
+            titleColor: '#e8ecf4', bodyColor: commodity.color,
+            padding: 12, cornerRadius: 10,
+            callbacks: { label: (ctx) => ` ${commodity.unit.includes('₹') ? '' : ''}${ctx.raw.toLocaleString('en-IN')} ${commodity.unit}` }
+          }
+        },
+        scales: {
+          x: { grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { color: '#6b7a96', font: { size: 12 } }, border: { display: false } },
+          y: {
+            grid: { color: 'rgba(255,255,255,0.04)' },
+            ticks: { color: '#6b7a96', font: { size: 11 }, callback: (v) => v >= 1000 ? (v/1000).toFixed(0)+'K' : v },
+            border: { display: false }
+          }
+        },
+        interaction: { intersect: false, mode: 'index' },
+        animation: { duration: 600, easing: 'easeInOutQuart' },
+      }
+    });
+    return () => { if (chartRef.current) chartRef.current.destroy(); };
+  }, [selected]);
+
+  const commodityKeys = Object.keys(MOCK_COMMODITIES);
+  const labelMap = { wheat: t('wheatPrice'), rice: t('ricePrice'), steel: t('steelPrice'), electronics: t('electronicIdx'), cotton: t('cottonPrice') };
+
+  return (
+    <div>
+      <div style={{ display:'flex', gap:8, flexWrap:'wrap', marginBottom:16 }}>
+        {commodityKeys.map(k => (
+          <button key={k} onClick={() => setSelected(k)}
+            style={{ padding:'6px 14px', borderRadius:8, border:`1px solid ${selected===k ? MOCK_COMMODITIES[k].color+'66' : 'var(--aura-border)'}`,
+              background: selected===k ? MOCK_COMMODITIES[k].color+'18' : 'transparent',
+              color: selected===k ? MOCK_COMMODITIES[k].color : 'var(--aura-muted)',
+              fontSize:13, cursor:'pointer', transition:'all 0.2s', fontWeight:selected===k?600:400 }}>
+            {labelMap[k]}
+          </button>
+        ))}
+      </div>
+      <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:12 }}>
+        <div>
+          <span className="metric-val" style={{ fontSize:26, color: commodity.color }}>
+            {selected === 'electronics' ? commodity.prices[commodity.prices.length-1].toLocaleString('en-IN') : commodity.prices[commodity.prices.length-1].toLocaleString('en-IN')}
+          </span>
+          <span style={{ fontSize:13, color:'var(--aura-muted)', marginLeft:6 }}>{commodity.unit}</span>
+        </div>
+        <div className={`badge ${commodity.change > 0 ? 'badge-teal' : 'badge-rose'}`}>
+          {commodity.change > 0 ? '↑' : '↓'} {Math.abs(commodity.change)}% 7d
+        </div>
+      </div>
+      <div className="chart-wrap">
+        <canvas ref={canvasRef} aria-label={`Price chart for ${selected}`} role="img"/>
+      </div>
+    </div>
+  );
+}
+
+// ── GST Compliance Card ───────────────────────────────────────
+function GSTComplianceCard({ t }) {
+  const pct = Math.round(MOCK_GST.filing_score * 100);
+  return (
+    <div>
+      <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:18 }}>
+        <div className="badge badge-green">● {t('filedOn')}</div>
+        <span style={{ fontSize:12, color:'var(--aura-muted)' }}>{MOCK_GST.last_filed}</span>
+      </div>
+      <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12, marginBottom:18 }}>
+        {[
+          { label: 'GSTR-1', val: `${MOCK_GST.gstr1_filed}/24`, color: 'var(--aura-teal)' },
+          { label: 'GSTR-3B', val: `${MOCK_GST.gstr3b_filed}/24`, color: 'var(--aura-gold)' },
+          { label: t('itcAvailable'), val: `₹${(MOCK_GST.itc_available/100000).toFixed(1)}L`, color: 'var(--aura-success)' },
+          { label: t('taxLiability'), val: `₹${(MOCK_GST.tax_liability/1000).toFixed(1)}K`, color: 'var(--aura-rose)' },
+        ].map(({ label, val, color }) => (
+          <div key={label} style={{ background:'var(--aura-surface)', borderRadius:10, padding:'12px 14px', border:'1px solid var(--aura-border)' }}>
+            <div style={{ fontSize:11, color:'var(--aura-muted)', marginBottom:4 }}>{label}</div>
+            <div className="metric-val" style={{ fontSize:18, color }}>{val}</div>
+          </div>
+        ))}
+      </div>
+      <div>
+        <div style={{ display:'flex', justifyContent:'space-between', marginBottom:6 }}>
+          <span style={{ fontSize:12, color:'var(--aura-muted)' }}>Filing Consistency</span>
+          <span style={{ fontSize:12, fontWeight:600, color:'var(--aura-success)' }}>{pct}%</span>
+        </div>
+        <div className="progress-bar">
+          <div className="progress-fill" style={{ width:`${pct}%`, background:'linear-gradient(90deg,var(--aura-success),var(--aura-teal))' }}/>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Pending Bills Panel ───────────────────────────────────────
+function PendingBillsPanel({ t }) {
+  const [paying, setPaying] = useState(null);
+  const [paid, setPaid] = useState([]);
+  const handlePay = (bill) => {
+    setTimeout(() => { setPaid(p => [...p, bill.id]); setPaying(null); }, 1500);
+    setPaying(bill.id);
+  };
+  return (
+    <div style={{ display:'flex', flexDirection:'column', gap:10 }}>
+      {MOCK_BILLS.map(bill => (
+        <div key={bill.id} style={{ display:'flex', alignItems:'center', gap:12, padding:'12px 14px', background:'var(--aura-surface)', borderRadius:12, border:`1px solid ${bill.urgent && !paid.includes(bill.id) ? 'rgba(255,95,126,0.25)' : 'var(--aura-border)'}` }}>
+          <div style={{ fontSize:22 }}>{bill.icon}</div>
+          <div style={{ flex:1 }}>
+            <div style={{ fontSize:14, fontWeight:500 }}>{bill.type}</div>
+            <div style={{ fontSize:12, color:'var(--aura-muted)' }}>{bill.payee} · Due {bill.due}</div>
+          </div>
+          <div style={{ textAlign:'right' }}>
+            <div className="metric-val" style={{ fontSize:16 }}>₹{bill.amount.toLocaleString('en-IN')}</div>
+            {paid.includes(bill.id)
+              ? <span className="badge badge-green" style={{ marginTop:4 }}>✓ Paid</span>
+              : <button onClick={() => handlePay(bill)} disabled={paying === bill.id}
+                  style={{ marginTop:4, padding:'4px 12px', borderRadius:8, border:'none', background: paying===bill.id ? 'var(--aura-border)' : 'var(--aura-teal)', color: paying===bill.id ? 'var(--aura-muted)' : '#000', fontSize:12, fontWeight:600, cursor:'pointer', transition:'all 0.2s' }}>
+                  {paying === bill.id ? '...' : t('payBill')}
+                </button>
+            }
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ── Recent Transactions ───────────────────────────────────────
+function RecentTransactions({ t }) {
+  return (
+    <div style={{ display:'flex', flexDirection:'column', gap:8 }}>
+      {MOCK_TXN.slice(0,4).map(txn => (
+        <div key={txn.id} style={{ display:'flex', alignItems:'center', gap:12, padding:'10px 0', borderBottom:'1px solid var(--aura-border)' }}>
+          <div style={{ width:38, height:38, borderRadius:10, background: txn.amt > 0 ? 'rgba(34,201,118,0.12)' : 'rgba(255,95,126,0.12)', display:'flex', alignItems:'center', justifyContent:'center', fontSize:16 }}>
+            {txn.amt > 0 ? '↓' : '↑'}
+          </div>
+          <div style={{ flex:1 }}>
+            <div style={{ fontSize:13, fontWeight:500, lineHeight:1.3 }}>{txn.desc}</div>
+            <div style={{ fontSize:11, color:'var(--aura-muted)', marginTop:2 }}>{txn.date}</div>
+          </div>
+          <div style={{ textAlign:'right' }}>
+            <div className="metric-val" style={{ fontSize:15, color: txn.amt > 0 ? 'var(--aura-success)' : 'var(--aura-rose)' }}>
+              {txn.amt > 0 ? '+' : ''}₹{Math.abs(txn.amt).toLocaleString('en-IN')}
+            </div>
+            <div style={{ fontSize:11, color: txn.status==='pending'?'var(--aura-warn)':'var(--aura-muted)', marginTop:2, textTransform:'capitalize' }}>{txn.status}</div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ── AI Assistant ──────────────────────────────────────────────
+function AIAssistant({ t }) {
+  const [query, setQuery] = useState('');
+  const [messages, setMessages] = useState([
+    { role: 'ai', text: 'Namaste! I\'m Aura AI. Ask me about your GST compliance, payments, or credit score.' }
+  ]);
+  const [loading, setLoading] = useState(false);
+  const bottomRef = useRef(null);
+
+  const MOCK_RESPONSES = {
+    default: 'Based on your GST records, your filing consistency is 92%. Your ITC of ₹1.85L is available for offset against your tax liability of ₹43,200.',
+    gst: 'Under Section 16 of CGST Act 2017, ITC is eligible if: the invoice is present in GSTR-2B, goods/services are received, and payment is made within 180 days. [Source: CGST Act 2017, Section 16]',
+    pay: 'Your highest priority bill is BESCOM electricity — ₹3,450 due 25 Jul. Shall I initiate a UPI payment? Confirm with "yes" to proceed.',
+    credit: `Your Aura Credit Score is ${MOCK_CREDIT.score}/900 (Band ${MOCK_CREDIT.band}). Working Capital Limit: ₹${(MOCK_CREDIT.wc_limit/100000).toFixed(1)}L. ${MOCK_CREDIT.recommendation}`,
+  };
+
+  const handleAsk = () => {
+    if (!query.trim()) return;
+    const q = query; setQuery(''); setLoading(true);
+    setMessages(m => [...m, { role: 'user', text: q }]);
+    setTimeout(() => {
+      const lower = q.toLowerCase();
+      const resp = lower.includes('gst') || lower.includes('itc') ? MOCK_RESPONSES.gst
+                 : lower.includes('pay') || lower.includes('bill') ? MOCK_RESPONSES.pay
+                 : lower.includes('credit') || lower.includes('score') ? MOCK_RESPONSES.credit
+                 : MOCK_RESPONSES.default;
+      setMessages(m => [...m, { role: 'ai', text: resp }]);
+      setLoading(false);
+    }, 1200);
+  };
+
+  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
+
+  return (
+    <div style={{ display:'flex', flexDirection:'column', height:280 }}>
+      <div style={{ flex:1, overflowY:'auto', display:'flex', flexDirection:'column', gap:10, paddingRight:4, marginBottom:12 }}>
+        {messages.map((m, i) => (
+          <div key={i} style={{ display:'flex', justifyContent: m.role==='user' ? 'flex-end' : 'flex-start' }}>
+            <div style={{ maxWidth:'80%', padding:'10px 14px', borderRadius: m.role==='user' ? '14px 14px 4px 14px' : '14px 14px 14px 4px',
+              background: m.role==='user' ? 'linear-gradient(135deg,var(--aura-teal),#0099ff)' : 'var(--aura-surface)',
+              color: m.role==='user' ? '#000' : 'var(--aura-text)', fontSize:13, lineHeight:1.5,
+              border: m.role==='user' ? 'none' : '1px solid var(--aura-border)' }}>
+              {m.text}
+            </div>
+          </div>
+        ))}
+        {loading && (
+          <div style={{ display:'flex', gap:5, padding:'12px 14px', background:'var(--aura-surface)', borderRadius:14, width:72, border:'1px solid var(--aura-border)' }}>
+            {[0,1,2].map(i => <div key={i} style={{ width:7,height:7,borderRadius:'50%',background:'var(--aura-muted)',animation:`pulse-ring 1s ${i*0.2}s ease-out infinite` }}/>)}
+          </div>
+        )}
+        <div ref={bottomRef}/>
+      </div>
+      <div style={{ display:'flex', gap:8 }}>
+        <input value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => e.key==='Enter' && handleAsk()}
+          placeholder={t('askPlaceholder')} aria-label={t('aiAssistant')}
+          style={{ flex:1, padding:'11px 16px', borderRadius:12, border:'1px solid var(--aura-border)', background:'var(--aura-surface)', color:'var(--aura-text)', fontSize:13, outline:'none' }}/>
+        <button onClick={handleAsk} style={{ padding:'11px 18px', borderRadius:12, border:'none', background:'linear-gradient(135deg,var(--aura-teal),#0099ff)', color:'#000', fontWeight:700, fontSize:15, cursor:'pointer' }}>→</button>
+      </div>
+    </div>
+  );
+}
+
+// ── Price Ticker Bar ──────────────────────────────────────────
+function TickerBar({ t }) {
+  const items = [
+    { label: t('wheatPrice'), val: '₹2,330/qtl', change: '+2.1%', up: true },
+    { label: t('ricePrice'), val: '₹3,260/qtl', change: '+2.5%', up: true },
+    { label: t('steelPrice'), val: '₹60,100/t', change: '+3.3%', up: true },
+    { label: t('electronicIdx'), val: '45,200', change: '+3.9%', up: true },
+    { label: t('cottonPrice'), val: '₹7,080/qtl', change: '+3.8%', up: true },
+    { label: 'USD/INR', val: '₹83.54', change: '-0.1%', up: false },
+    { label: 'Sensex', val: '79,800', change: '+0.6%', up: true },
+  ];
+  const doubled = [...items, ...items]; // for seamless loop
+
+  return (
+    <div className="ticker-wrap" role="marquee" aria-label="Live market prices">
+      <div className="ticker-inner">
+        {doubled.map((item, i) => (
+          <div key={i} className="ticker-item">
+            <span style={{ color:'var(--aura-muted)' }}>{item.label}</span>
+            <span style={{ fontFamily:'Syne', fontWeight:600 }}>{item.val}</span>
+            <span style={{ color: item.up ? 'var(--aura-success)' : 'var(--aura-rose)', fontSize:11 }}>{item.change}</span>
+            <span style={{ color:'var(--aura-border)', margin:'0 8px' }}>|</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ── Sidebar Navigation ────────────────────────────────────────
+function Sidebar({ active, setActive, t, lang, setLang }) {
+  const navItems = [
+    { id:'dashboard', icon:<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}><rect x={3} y={3} width={7} height={7} rx={1}/><rect x={14} y={3} width={7} height={7} rx={1}/><rect x={3} y={14} width={7} height={7} rx={1}/><rect x={14} y={14} width={7} height={7} rx={1}/></svg>, label: t('dashboard') },
+    { id:'credit', icon:<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}><circle cx={12} cy={12} r={10}/><polyline points="12 6 12 12 16 14"/></svg>, label: t('creditScore') },
+    { id:'gst', icon:<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>, label: t('gstStatus') },
+    { id:'prices', icon:<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>, label: t('priceOracle') },
+    { id:'ai', icon:<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>, label: t('aiAssistant') },
+  ];
+
+  return (
+    <div style={{ width:220, minHeight:'100vh', background:'var(--aura-surface)', borderRight:'1px solid var(--aura-border)', padding:'24px 12px', display:'flex', flexDirection:'column', gap:4 }}>
+      {/* Logo */}
+      <div style={{ padding:'0 8px 24px', display:'flex', alignItems:'center', gap:10 }}>
+        <div style={{ width:36, height:36, borderRadius:10, background:'linear-gradient(135deg,var(--aura-teal),#0099ff)', display:'flex', alignItems:'center', justifyContent:'center', fontSize:18, fontFamily:'Syne', fontWeight:800, color:'#000' }}>A</div>
+        <span style={{ fontFamily:'Syne', fontWeight:800, fontSize:20, letterSpacing:'-0.02em' }}>Aura</span>
+      </div>
+
+      {navItems.map(item => (
+        <button key={item.id} className={`nav-item ${active===item.id?'active':''}`} onClick={() => setActive(item.id)}
+          aria-current={active===item.id?'page':undefined}>
+          {item.icon}{item.label}
+        </button>
+      ))}
+
+      <div style={{ marginTop:'auto', padding:'16px 8px 0', borderTop:'1px solid var(--aura-border)' }}>
+        <div style={{ fontSize:11, color:'var(--aura-muted)', marginBottom:8, textTransform:'uppercase', letterSpacing:'0.06em' }}>Language</div>
+        <div style={{ display:'flex', flexWrap:'wrap', gap:6 }}>
+          {['en','hi','ta','te'].map(l => (
+            <button key={l} className={`lang-btn ${lang===l?'active':''}`} onClick={() => setLang(l)}
+              aria-label={`Switch to ${l==='en'?'English':l==='hi'?'Hindi':l==='ta'?'Tamil':'Telugu'}`}
+              aria-pressed={lang===l}>
+              {l==='en'?'EN':l==='hi'?'हि':l==='ta'?'த':l==='te'?'తె':''}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Summary KPI Bar ───────────────────────────────────────────
+function KPIBar({ t }) {
+  const kpis = [
+    { label: t('totalRevenue'), val: '₹28.4L', sub: '+18% MoM', color:'var(--aura-teal)', icon:'💰' },
+    { label: t('totalPayments'), val: '₹21.1L', sub: '—6 pending', color:'var(--aura-gold)', icon:'📤' },
+    { label: t('workingCapital'), val: '₹47.5L', sub: 'Band A', color:'var(--aura-success)', icon:'🏦' },
+    { label: t('pendingITC'), val: '₹1.85L', sub: 'Claimable', color:'var(--aura-rose)', icon:'📋' },
+  ];
+  return (
+    <div className="grid-3 fade-up" style={{ gridTemplateColumns:'repeat(4,1fr)', marginBottom:20 }}>
+      {kpis.map((k, i) => (
+        <div key={i} className={`card fade-up-${i+1}`} style={{ padding:'18px 20px' }}>
+          <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start' }}>
+            <div>
+              <div style={{ fontSize:12, color:'var(--aura-muted)', marginBottom:6 }}>{k.label}</div>
+              <div className="metric-val" style={{ fontSize:22, color: k.color }}>{k.val}</div>
+              <div style={{ fontSize:11, color:'var(--aura-muted)', marginTop:4 }}>{k.sub}</div>
+            </div>
+            <div style={{ fontSize:24 }}>{k.icon}</div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  MAIN DASHBOARD PAGE
+// ═══════════════════════════════════════════════════════════════
+function Dashboard() {
+  const { t } = useLang();
+  return (
+    <div>
+      <KPIBar t={t}/>
+      <div className="grid-2" style={{ marginBottom:20 }}>
+        {/* Financial Health */}
+        <div className="card card-glow-teal fade-up-2">
+          <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:16 }}>
+            <div>
+              <h2 style={{ fontFamily:'Syne', fontWeight:700, fontSize:17, marginBottom:4 }}>{t('financialHealth')}</h2>
+              <div className="badge badge-teal">✦ {MOCK_CREDIT.recommendation.split('.')[0]}</div>
+            </div>
+          </div>
+          <FinancialHealthGauge score={MOCK_CREDIT.score} t={t}/>
+          <div style={{ marginTop:16 }}>
+            {MOCK_CREDIT.positive.slice(0,2).map((f,i) => (
+              <div key={i} style={{ display:'flex', alignItems:'center', gap:8, fontSize:12, color:'var(--aura-muted)', marginBottom:6 }}>
+                <span style={{ color:'var(--aura-success)' }}>↑</span>{f}
+              </div>
+            ))}
+            {MOCK_CREDIT.negative.slice(0,1).map((f,i) => (
+              <div key={i} style={{ display:'flex', alignItems:'center', gap:8, fontSize:12, color:'var(--aura-muted)', marginBottom:6 }}>
+                <span style={{ color:'var(--aura-warn)' }}>↓</span>{f}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Price Oracle */}
+        <div className="card card-glow-gold fade-up-3">
+          <h2 style={{ fontFamily:'Syne', fontWeight:700, fontSize:17, marginBottom:16 }}>{t('forecast')}</h2>
+          <PriceOracleChart t={t}/>
+        </div>
+      </div>
+
+      <div className="grid-3">
+        {/* GST Compliance */}
+        <div className="card fade-up-3">
+          <h2 style={{ fontFamily:'Syne', fontWeight:700, fontSize:17, marginBottom:16 }}>{t('gstStatus')}</h2>
+          <GSTComplianceCard t={t}/>
+        </div>
+
+        {/* Pending Bills */}
+        <div className="card fade-up-4">
+          <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:16 }}>
+            <h2 style={{ fontFamily:'Syne', fontWeight:700, fontSize:17 }}>{t('pendingBills')}</h2>
+            <div className="badge badge-rose">{MOCK_BILLS.length}</div>
+          </div>
+          <PendingBillsPanel t={t}/>
+        </div>
+
+        {/* AI Assistant */}
+        <div className="card fade-up-5">
+          <h2 style={{ fontFamily:'Syne', fontWeight:700, fontSize:17, marginBottom:16 }}>{t('aiAssistant')}</h2>
+          <AIAssistant t={t}/>
+        </div>
+      </div>
+
+      {/* Recent Transactions */}
+      <div className="card fade-up-5" style={{ marginTop:20 }}>
+        <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:16 }}>
+          <h2 style={{ fontFamily:'Syne', fontWeight:700, fontSize:17 }}>{t('recentTxn')}</h2>
+          <button className="badge badge-teal" style={{ cursor:'pointer', border:'none', background: 'var(--aura-teal-dim)' }}>{t('viewAll')}</button>
+        </div>
+        <RecentTransactions t={t}/>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  ROOT APP — Auth + Anomaly Detection + Router
+// ═══════════════════════════════════════════════════════════════
+function App() {
+  const [lang, setLang] = useState('en');
+  const t = useCallback((key) => TRANSLATIONS[lang]?.[key] || TRANSLATIONS.en[key] || key, [lang]);
+
+  const [token, setToken] = useState(null);
+  const [showOTP, setShowOTP] = useState(false);
+  const [anomalyCity, setAnomalyCity] = useState('');
+  const [active, setActive] = useState('dashboard');
+  const [loginForm, setLoginForm] = useState({ user: '', pass: '' });
+  const [loginError, setLoginError] = useState('');
+
+  // Anomaly detection middleware
+  const handleLogin = (e) => {
+    e.preventDefault();
+    if (!loginForm.user || !loginForm.pass) { setLoginError('Please enter credentials'); return; }
+
+    // Mock: last session was from Mumbai, new session from Delhi
+    const lastSession = JSON.parse(localStorage.getItem('aura_last_session') || 'null');
+    const newSession  = { city: 'Delhi', timestamp: Date.now(), ip: '103.21.45.12' };
+
+    if (detectAnomalyLogin(lastSession, newSession)) {
+      setAnomalyCity(newSession.city);
+      setShowOTP(true);
+    } else {
+      completeLogin(newSession);
+    }
+  };
+
+  const completeLogin = (session) => {
+    const jwtPayload = { msme_id: 'MSME-001', name: 'Ravi Kumar', gstin: '27AABCU9603R1ZP', city: session.city };
+    const newToken = mockCreateToken(jwtPayload);
+    localStorage.setItem('aura_jwt', newToken);
+    localStorage.setItem('aura_last_session', JSON.stringify({ city: session.city, timestamp: Date.now() }));
+    setToken(newToken);
+  };
+
+  const handleOTPVerify = () => {
+    setShowOTP(false);
+    completeLogin({ city: anomalyCity, timestamp: Date.now() });
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem('aura_jwt');
+    setToken(null);
+  };
+
+  // Demo: auto-set a past session from Mumbai to trigger anomaly
+  useEffect(() => {
+    localStorage.setItem('aura_last_session', JSON.stringify({ city: 'Mumbai', timestamp: Date.now() - 5 * 60 * 1000 }));
+  }, []);
+
+  const userData = token ? mockDecodeToken(token) : null;
+
+  return (
+    <LangContext.Provider value={{ lang, t, setLang }}>
+      {!token ? (
+        // ── Login Page ──────────────────────────────────────
+        <div style={{ minHeight:'100vh', display:'flex', alignItems:'center', justifyContent:'center', background:`radial-gradient(ellipse at 20% 50%, rgba(0,212,170,0.06) 0%, transparent 60%), radial-gradient(ellipse at 80% 20%, rgba(240,165,0,0.06) 0%, transparent 60%), var(--aura-ink)` }}>
+          <div style={{ width:420, padding:40, background:'var(--aura-card)', border:'1px solid var(--aura-border)', borderRadius:24, animation:'fadeUp 0.5s ease' }}>
+            <div style={{ textAlign:'center', marginBottom:32 }}>
+              <div style={{ width:64, height:64, borderRadius:18, background:'linear-gradient(135deg,var(--aura-teal),#0099ff)', display:'flex', alignItems:'center', justifyContent:'center', fontSize:32, fontFamily:'Syne', fontWeight:800, color:'#000', margin:'0 auto 16px' }}>A</div>
+              <h1 style={{ fontFamily:'Syne', fontSize:28, fontWeight:800, marginBottom:6 }}>Welcome to Aura</h1>
+              <p style={{ color:'var(--aura-muted)', fontSize:14 }}>MSME Financial Intelligence Platform</p>
+            </div>
+            <form onSubmit={handleLogin} style={{ display:'flex', flexDirection:'column', gap:14 }}>
+              <div>
+                <label style={{ fontSize:12, color:'var(--aura-muted)', display:'block', marginBottom:6 }} htmlFor="username">GSTIN / User ID</label>
+                <input id="username" type="text" value={loginForm.user} onChange={e => setLoginForm(f => ({...f, user: e.target.value}))}
+                  placeholder="27AABCU9603R1ZP" style={{ width:'100%', padding:'12px 16px', borderRadius:12, border:'1px solid var(--aura-border)', background:'var(--aura-surface)', color:'var(--aura-text)', fontSize:14, outline:'none' }}/>
+              </div>
+              <div>
+                <label style={{ fontSize:12, color:'var(--aura-muted)', display:'block', marginBottom:6 }} htmlFor="password">Password</label>
+                <input id="password" type="password" value={loginForm.pass} onChange={e => setLoginForm(f => ({...f, pass: e.target.value}))}
+                  placeholder="••••••••" style={{ width:'100%', padding:'12px 16px', borderRadius:12, border:'1px solid var(--aura-border)', background:'var(--aura-surface)', color:'var(--aura-text)', fontSize:14, outline:'none' }}/>
+              </div>
+              {loginError && <div style={{ color:'var(--aura-rose)', fontSize:13 }}>{loginError}</div>}
+              <button type="submit" style={{ padding:'14px', borderRadius:12, border:'none', background:'linear-gradient(135deg,var(--aura-teal),#0099ff)', color:'#000', fontFamily:'Syne', fontWeight:700, fontSize:16, cursor:'pointer', marginTop:4 }}>
+                Sign In → Aura Dashboard
+              </button>
+            </form>
+            <p style={{ textAlign:'center', fontSize:12, color:'var(--aura-muted)', marginTop:20 }}>
+              🔐 JWT + Anomaly Detection Active · Enter any credentials to demo
+            </p>
+            <div style={{ marginTop:16, padding:'12px 16px', background:'rgba(240,165,0,0.08)', borderRadius:10, border:'1px solid rgba(240,165,0,0.2)', fontSize:12, color:'var(--aura-gold)' }}>
+              ⚡ Tip: Login triggers anomaly detection (different city in &lt;10 min) → OTP modal
+            </div>
+          </div>
+          {showOTP && <OTPModal city={anomalyCity} onVerify={handleOTPVerify} onCancel={() => setShowOTP(false)}/>}
+        </div>
+      ) : (
+        // ── Main App ─────────────────────────────────────────
+        <div style={{ display:'flex', minHeight:'100vh' }}>
+          <Sidebar active={active} setActive={setActive} t={t} lang={lang} setLang={setLang}/>
+          <div style={{ flex:1, display:'flex', flexDirection:'column', overflow:'hidden' }}>
+            <TickerBar t={t}/>
+            {/* Header */}
+            <div style={{ padding:'20px 28px 0', display:'flex', justifyContent:'space-between', alignItems:'center', background:`linear-gradient(180deg, rgba(0,212,170,0.03) 0%, transparent 100%)` }}>
+              <div>
+                <h1 style={{ fontFamily:'Syne', fontWeight:800, fontSize:24, letterSpacing:'-0.02em' }}>
+                  {t('greeting')}, {userData?.name?.split(' ')[0]} 👋
+                </h1>
+                <p style={{ color:'var(--aura-muted)', fontSize:14, marginTop:2 }}>{userData?.gstin} · {t('vendor')}</p>
+              </div>
+              <div style={{ display:'flex', alignItems:'center', gap:12 }}>
+                <div className="badge badge-gold">● Live</div>
+                <button onClick={handleLogout} style={{ padding:'8px 16px', borderRadius:10, border:'1px solid var(--aura-border)', background:'transparent', color:'var(--aura-muted)', fontSize:13, cursor:'pointer' }}>{t('logout')}</button>
+              </div>
+            </div>
+            {/* Content */}
+            <div style={{ flex:1, padding:'20px 28px', overflowY:'auto' }}>
+              <Dashboard/>
+            </div>
+          </div>
+        </div>
+      )}
+    </LangContext.Provider>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>

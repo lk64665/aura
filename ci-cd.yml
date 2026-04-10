@@ -1,0 +1,446 @@
+name: Aura Platform — CI/CD Pipeline
+
+on:
+  push:
+    branches: [main, develop, "release/**"]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Deploy target environment"
+        required: true
+        default: staging
+        type: choice
+        options: [staging, production]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_PREFIX: ${{ github.repository_owner }}/aura
+
+# ──────────────────────────────────────────────────────────────
+jobs:
+  # ── 1. Dependency Audit & Security ──────────────────────────
+  security-audit:
+    name: "🔒 Security Audit"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - api-gateway
+          - user-service
+          - msme-service
+          - supply-chain-service
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: services/${{ matrix.service }}/package-lock.json
+
+      - name: Install dependencies
+        working-directory: services/${{ matrix.service }}
+        run: npm ci --prefer-offline
+
+      - name: npm audit (high + critical)
+        working-directory: services/${{ matrix.service }}
+        run: npm audit --audit-level=high --json | tee npm-audit.json
+        continue-on-error: true
+
+      - name: Upload npm audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-audit-${{ matrix.service }}
+          path: services/${{ matrix.service }}/npm-audit.json
+          retention-days: 14
+
+      - name: Run Snyk vulnerability scan
+        uses: snyk/actions/node@master
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        with:
+          args: >
+            --severity-threshold=high
+            --file=services/${{ matrix.service }}/package.json
+            --project-name=aura-${{ matrix.service }}
+        continue-on-error: true
+
+  security-audit-go:
+    name: "🔒 Go Security Audit (UPI Service)"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Go 1.22
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache-dependency-path: services/upi-payment-service/go.sum
+
+      - name: Run govulncheck
+        working-directory: services/upi-payment-service
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
+
+      - name: Run gosec
+        uses: securego/gosec@master
+        with:
+          args: >
+            -fmt sarif
+            -out gosec-results.sarif
+            ./services/upi-payment-service/...
+
+      - name: Upload SARIF to GitHub Security tab
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: gosec-results.sarif
+        if: always()
+
+  # ── 2. Static Analysis (SAST) ──────────────────────────────
+  sast:
+    name: "🧪 SAST — CodeQL"
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    strategy:
+      matrix:
+        language: [javascript, go]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+          queries: security-and-quality
+
+      - name: Autobuild
+        uses: github/codeql-action/autobuild@v3
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: /language:${{ matrix.language }}
+
+  # ── 3. Unit Tests — Node.js Services ───────────────────────
+  test-node:
+    name: "✅ Unit Tests — ${{ matrix.service }}"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - api-gateway
+          - user-service
+          - msme-service
+          - supply-chain-service
+    services:
+      redis:
+        image: redis:7.2-alpine
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 6379:6379
+      mongodb:
+        image: mongo:7.0
+        env:
+          MONGO_INITDB_ROOT_USERNAME: aura_test
+          MONGO_INITDB_ROOT_PASSWORD: test_secret
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval \"db.adminCommand('ping')\""
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: services/${{ matrix.service }}/package-lock.json
+
+      - name: Install dependencies
+        working-directory: services/${{ matrix.service }}
+        run: npm ci --prefer-offline
+
+      - name: Run lint
+        working-directory: services/${{ matrix.service }}
+        run: npm run lint
+
+      - name: Run unit tests with coverage
+        working-directory: services/${{ matrix.service }}
+        env:
+          NODE_ENV: test
+          REDIS_URL: redis://localhost:6379
+          MONGO_URI: mongodb://aura_test:test_secret@localhost:27017/aura_test?authSource=admin
+          JWT_SECRET: ci_test_jwt_secret_32_chars_min!!
+        run: npm run test:coverage
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v4
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: services/${{ matrix.service }}/coverage/lcov.info
+          flags: ${{ matrix.service }}
+          name: aura-${{ matrix.service }}
+
+  # ── 4. Unit Tests — Go UPI Payment Service ─────────────────
+  test-go:
+    name: "✅ Unit Tests — UPI Payment Service (Go)"
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: aura_test
+          POSTGRES_PASSWORD: test_secret
+          POSTGRES_DB: aura_transactions_test
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+      redis:
+        image: redis:7.2-alpine
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 6379:6379
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Go 1.22
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache-dependency-path: services/upi-payment-service/go.sum
+
+      - name: Run Go tests with race detector
+        working-directory: services/upi-payment-service
+        env:
+          POSTGRES_DSN: postgres://aura_test:test_secret@localhost:5432/aura_transactions_test?sslmode=disable
+          REDIS_ADDR: localhost:6379
+          REDIS_PASSWORD: ""
+          APP_PORT: 8081
+          LOG_LEVEL: error
+        run: |
+          go test -v -race -coverprofile=coverage.out -covermode=atomic ./...
+          go tool cover -func=coverage.out
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v4
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: services/upi-payment-service/coverage.out
+          flags: upi-payment-service
+          name: aura-upi-payment-service
+
+  # ── 5. Docker Build & Scan ──────────────────────────────────
+  docker-build:
+    name: "🐳 Docker Build & Trivy Scan — ${{ matrix.service }}"
+    runs-on: ubuntu-latest
+    needs: [test-node, test-go, security-audit, security-audit-go]
+    permissions:
+      contents: read
+      packages: write
+      security-events: write
+    strategy:
+      matrix:
+        include:
+          - service: api-gateway
+            context: services/api-gateway
+          - service: user-service
+            context: services/user-service
+          - service: msme-service
+            context: services/msme-service
+          - service: supply-chain-service
+            context: services/supply-chain-service
+          - service: upi-payment-service
+            context: services/upi-payment-service
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}-${{ matrix.service }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=sha,prefix=sha-,format=short
+
+      - name: Build Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: ${{ matrix.context }}
+          target: production
+          load: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+      - name: Run Trivy vulnerability scan
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}-${{ matrix.service }}:${{ steps.meta.outputs.version }}
+          format: sarif
+          output: trivy-${{ matrix.service }}.sarif
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          ignore-unfixed: true
+
+      - name: Upload Trivy SARIF
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: trivy-${{ matrix.service }}.sarif
+          category: trivy-${{ matrix.service }}
+
+      - name: Push image to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v5
+        with:
+          context: ${{ matrix.context }}
+          target: production
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+
+  # ── 6. Deploy to Staging ────────────────────────────────────
+  deploy-staging:
+    name: "🚀 Deploy to Staging (K8s)"
+    runs-on: ubuntu-latest
+    needs: [docker-build, sast]
+    if: github.ref == 'refs/heads/develop' && github.event_name == 'push'
+    environment:
+      name: staging
+      url: https://staging.aura.in
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup kubectl
+        uses: azure/setup-kubectl@v3
+        with:
+          version: v1.29.0
+
+      - name: Configure kubeconfig (staging)
+        run: |
+          mkdir -p ~/.kube
+          echo "${{ secrets.K8S_STAGING_KUBECONFIG }}" | base64 -d > ~/.kube/config
+          chmod 600 ~/.kube/config
+
+      - name: Install Kustomize
+        run: |
+          curl -s "https://raw.githubusercontent.com/kubernetes-sigs/kustomize/master/hack/install_kustomize.sh" | bash
+          sudo mv kustomize /usr/local/bin/
+
+      - name: Update image tags in kustomization
+        run: |
+          SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
+          cd k8s/overlays/dev
+          kustomize edit set image \
+            aura-api-gateway=${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}-api-gateway:sha-${SHORT_SHA} \
+            aura-user-service=${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}-user-service:sha-${SHORT_SHA} \
+            aura-msme-service=${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}-msme-service:sha-${SHORT_SHA} \
+            aura-upi-payment-service=${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}-upi-payment-service:sha-${SHORT_SHA} \
+            aura-supply-chain-service=${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}-supply-chain-service:sha-${SHORT_SHA}
+
+      - name: Apply to staging cluster
+        run: |
+          kustomize build k8s/overlays/dev | kubectl apply -f -
+          kubectl rollout status deployment/aura-api-gateway -n aura-staging --timeout=180s
+          kubectl rollout status deployment/aura-upi-payment-service -n aura-staging --timeout=180s
+
+  # ── 7. Deploy to Production ─────────────────────────────────
+  deploy-production:
+    name: "🚀 Deploy to Production (K8s)"
+    runs-on: ubuntu-latest
+    needs: [docker-build, sast]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    environment:
+      name: production
+      url: https://app.aura.in
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup kubectl
+        uses: azure/setup-kubectl@v3
+        with:
+          version: v1.29.0
+
+      - name: Configure kubeconfig (production)
+        run: |
+          mkdir -p ~/.kube
+          echo "${{ secrets.K8S_PROD_KUBECONFIG }}" | base64 -d > ~/.kube/config
+          chmod 600 ~/.kube/config
+
+      - name: Install Kustomize
+        run: |
+          curl -s "https://raw.githubusercontent.com/kubernetes-sigs/kustomize/master/hack/install_kustomize.sh" | bash
+          sudo mv kustomize /usr/local/bin/
+
+      - name: Update image tags (production — semver)
+        run: |
+          TAG="${{ github.ref_name }}"
+          cd k8s/overlays/prod
+          kustomize edit set image \
+            aura-api-gateway=${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}-api-gateway:${TAG} \
+            aura-user-service=${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}-user-service:${TAG} \
+            aura-msme-service=${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}-msme-service:${TAG} \
+            aura-upi-payment-service=${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}-upi-payment-service:${TAG} \
+            aura-supply-chain-service=${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}-supply-chain-service:${TAG}
+
+      - name: Blue-Green rollout to production
+        run: |
+          kustomize build k8s/overlays/prod | kubectl apply -f -
+          for svc in api-gateway user-service msme-service upi-payment-service supply-chain-service; do
+            kubectl rollout status deployment/aura-${svc} -n aura-prod --timeout=300s
+          done
+
+      - name: Slack notification
+        if: always()
+        uses: slackapi/slack-github-action@v1.26.0
+        with:
+          payload: |
+            {
+              "text": "${{ job.status == 'success' && '✅' || '❌' }} Aura Production Deploy: *${{ job.status }}*\nCommit: `${{ github.sha }}`\nActor: ${{ github.actor }}"
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
