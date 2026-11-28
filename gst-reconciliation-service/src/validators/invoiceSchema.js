@@ -29,7 +29,7 @@ const InvoiceDateSchema = z
   .refine((d) => {
     const [day, month, year] = d.split("-").map(Number);
     const dt = new Date(year, month - 1, day);
-    return dt instanceof Date && !isNaN(dt);
+    return dt.getFullYear() === year && dt.getMonth() === month - 1 && dt.getDate() === day;
   }, "Invalid date");
 
 const GSTRateSchema = z
@@ -103,7 +103,7 @@ const GSTR2BInvoiceSchema = z.object({
   itcAvailable: z.enum(["Y", "N"]).default("Y"),
   gstr1FilingPeriod: z
     .string()
-    .regex(/^\d{2}\/\d{4}$/, "Period must be MM/YYYY"),
+    .regex(/^(0[1-9]|1[0-2])\/\d{4}$/, "Period must be MM/YYYY"),
   gstn2bGeneratedDate: InvoiceDateSchema.optional(),
 });
 
@@ -116,7 +116,7 @@ const SalesUploadSchema = z.object({
     .regex(/^\d{4}-\d{2}$/, "Financial year must be YYYY-YY, e.g. 2024-25"),
   taxPeriod: z
     .string()
-    .regex(/^\d{2}\/\d{4}$/, "Tax period must be MM/YYYY"),
+    .regex(/^(0[1-9]|1[0-2])\/\d{4}$/, "Tax period must be MM/YYYY"),
   invoices: z
     .array(SalesInvoiceSchema)
     .min(1, "At least 1 invoice required")
@@ -125,7 +125,7 @@ const SalesUploadSchema = z.object({
 
 const GSTR2BUploadSchema = z.object({
   msmeId: z.string().min(1),
-  taxPeriod: z.string().regex(/^\d{2}\/\d{4}$/),
+  taxPeriod: z.string().regex(/^(0[1-9]|1[0-2])\/\d{4}$/),
   invoices: z
     .array(GSTR2BInvoiceSchema)
     .min(1)
