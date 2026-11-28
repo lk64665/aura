@@ -138,6 +138,7 @@ function amountSimilarity(amtA, amtB) {
 function invoiceNumberSimilarity(invA, invB) {
   const a = normaliseInvoiceNumber(invA);
   const b = normaliseInvoiceNumber(invB);
+  if (!a || !b) return 0;
   if (a === b) return 1;
   // One might have leading zeros or a prefix difference
   const stripped = jaroWinklerSimilarity(a, b);
@@ -280,7 +281,7 @@ function matchBatch(salesBatch, gstr2bByGSTIN, matchedGSTR2BIds) {
     results.push({
       salesInvoice:      salesInv,
       gstr2bMatch:       bestScore >= FUZZY_CONFIG.LOW_CONFIDENCE ? bestCandidate : null,
-      matchScore:        Math.round(bestScore * 10000) / 100, // as percentage
+      matchScore:        Math.round(Math.max(0, bestScore) * 10000) / 100, // as percentage
       matchStatus:       status,
       scoreDimensions:   bestDimensions,
       requiresReview:    status === MATCH_STATUS.FUZZY || status === MATCH_STATUS.AMOUNT_MISMATCH,
