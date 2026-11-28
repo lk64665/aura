@@ -33,7 +33,10 @@ function haversineKm(lat1, lon1, lat2, lon2) {
 }
 
 function isImpossibleTravel(prevSession, newGeo) {
-  if (!prevSession?.geo?.lat || !newGeo?.lat) return false;
+  const validGeo = (geo) =>
+    geo != null && Number.isFinite(geo.lat) && Number.isFinite(geo.lon) &&
+    Math.abs(geo.lat) <= 90 && Math.abs(geo.lon) <= 180;
+  if (!validGeo(prevSession?.geo) || !validGeo(newGeo)) return false;
   const distKm  = haversineKm(prevSession.geo.lat, prevSession.geo.lon, newGeo.lat, newGeo.lon);
   const timeDiffHr = (Date.now() - prevSession.timestamp) / 3600000;
   return timeDiffHr > 0 && (distKm / timeDiffHr) > 900;
