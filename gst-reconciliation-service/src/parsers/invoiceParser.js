@@ -39,9 +39,14 @@ const CSV_FIELD_MAP = {
 // ── Normalise a raw row from CSV/JSON ─────────────────────────
 
 function normaliseRow(raw) {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("Invoice row must be an object");
+  }
   const out = {};
   for (const [key, value] of Object.entries(raw)) {
-    const normKey = CSV_FIELD_MAP[key.toLowerCase().trim().replace(/\s+/g, "_")] || key;
+    const header = key.toLowerCase().trim().replace(/\s+/g, " ");
+    const canonical = Object.values(CSV_FIELD_MAP).find((name) => name.toLowerCase() === header);
+    const normKey = CSV_FIELD_MAP[header] || CSV_FIELD_MAP[header.replace(/ /g, "_")] || canonical || key;
     out[normKey] = typeof value === "string" ? value.trim() : value;
   }
 
@@ -49,8 +54,9 @@ function normaliseRow(raw) {
   const numericFields = ["taxableAmount", "igst", "cgst", "sgst", "cess", "totalAmount", "gstRate"];
   for (const f of numericFields) {
     if (out[f] !== undefined && out[f] !== "") {
-      const n = parseFloat(String(out[f]).replace(/,/g, ""));
-      out[f] = isNaN(n) ? 0 : Math.round(n * 100) / 100;
+      const n = Number(String(out[f]).replace(/,/g, ""));
+      if (!Number.isFinite(n)) throw new Error(`Invalid numeric value for ${f}`);
+      out[f] = Math.round(n * 100) / 100;
     }
   }
 
