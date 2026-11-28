@@ -54,7 +54,7 @@ services:
       - aura-internal
     logging: *default-logging
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U aura -d aura_transactions"]
+      test: ["CMD-SHELL", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
       interval: 10s
       timeout: 5s
       retries: 10
