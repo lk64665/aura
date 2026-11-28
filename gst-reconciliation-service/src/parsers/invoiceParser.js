@@ -8,7 +8,7 @@
 "use strict";
 
 const { parse: csvParse } = require("csv-parse");
-const { Transform, Readable } = require("stream");
+const { Transform, Readable, Writable } = require("stream");
 const { pipeline } = require("stream/promises");
 const { PIPELINE_CONFIG } = require("../config/constants");
 const logger = require("../utils/logger");
@@ -65,7 +65,7 @@ function normaliseRow(raw) {
 
 class BatchTransform extends Transform {
   constructor(batchSize = PIPELINE_CONFIG.PARSE_BATCH_SIZE) {
-    super({ objectMode: true, highWaterMark: PIPELINE_CONFIG.STREAM_HIGH_WATER_MARK });
+    super({ objectMode: true, writableHighWaterMark: PIPELINE_CONFIG.STREAM_HIGH_WATER_MARK, readableHighWaterMark: 1 });
     this._batch = [];
     this._batchSize = batchSize;
     this._rowIndex = 0;
@@ -123,21 +123,22 @@ async function parseCSVStream(input, { onBatch, onError } = {}) {
     ? Readable.from(input)
     : input;
 
-  // Collect batches
-  const batches = [];
-  batcher.on("data", (batch) => batches.push(batch));
+  // Await each batch in a Writable so downstream work applies backpressure.
+  const sink = new Writable({
+    objectMode: true,
+    highWaterMark: 1,
+    write(batch, _encoding, callback) {
+      Promise.resolve()
+        .then(() => onBatch(batch))
+        .catch((err) => {
+          if (onError) onError(err);
+          else logger.error("Batch processing error", { err: err.message });
+        })
+        .then(() => callback(), callback);
+    },
+  });
 
-  await pipeline(source, csvParser, batcher);
-
-  // Process batches sequentially (callers can parallelise internally)
-  for (const batch of batches) {
-    try {
-      await onBatch(batch);
-    } catch (err) {
-      if (onError) onError(err);
-      else logger.error("Batch processing error", { err: err.message });
-    }
-  }
+  await pipeline(source, csvParser, batcher, sink);
 
   return {
     totalRows: batcher.rowCount,
