@@ -127,7 +127,7 @@ aura-platform/
 
 ## 📦 Services
 
-### AI Assistant Service (Port: 8001)
+### AI Assistant Service (Compose port: 9000)
 
 Python FastAPI service providing intelligent assistance with RAG capabilities.
 
@@ -150,7 +150,7 @@ pip install -r requirements.txt
 python -m app.main
 ```
 
-### Credit Scoring Service (Port: 8002)
+### Credit Scoring Service (Compose port: 8000)
 
 Python FastAPI service for credit evaluation and price oracle functionality.
 
@@ -174,7 +174,7 @@ pip install -r requirements.txt
 python -m app.main
 ```
 
-### GST Reconciliation Service (Port: 8003)
+### GST Reconciliation Service (Compose internal port: 3004)
 
 Node.js service for automated GST invoice processing and reconciliation.
 
@@ -248,8 +248,8 @@ kubectl describe service [service-name]
 
 ```bash
 docker-compose up -d
-docker-compose exec ai-assistant pytest tests/
-docker-compose exec credit-scoring pytest tests/
+docker-compose exec ai-assistant-service pytest tests/
+docker-compose exec credit-scoring-service pytest tests/
 ```
 
 ### Python services
@@ -336,9 +336,9 @@ Automated tests and deployments are configured in `ci-cd.yml`. The pipeline incl
 ## 📝 API Documentation
 
 Interactive API docs available at:
-- AI Assistant: `http://localhost:8001/docs`
-- Credit Scoring: `http://localhost:8002/docs`
-- GST Reconciliation: `http://localhost:8003/api/docs`
+- AI Assistant: `http://localhost:9000/docs`
+- Credit Scoring: `http://localhost:8000/docs`
+- GST Reconciliation: internal Compose service `gst-reconciliation-service:3004` (not directly published to the host; use the configured reverse proxy).
 
 ## 🤝 Contributing
 
