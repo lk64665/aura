@@ -16,7 +16,7 @@ Use synthetic data until processors and safeguards are verified. Review results 
 
 ## Access, correction or deletion
 
-Private contact pending. Never post personal details, tokens or documents in public issues.
+Email Contactlakshaybansal@gmail.com with the app name and your request. Never send passwords or access tokens.
 
 ## Before publishing
 
