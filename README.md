@@ -369,3 +369,6 @@ For issues, questions, or contributions, please open an issue on GitHub.
 
 **Last Updated**: April 2026  
 **Version**: 1.0.0
+
+
+[Privacy, terms and release review (draft)](PRIVACY-REVIEW.md)
